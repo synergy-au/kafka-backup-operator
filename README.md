@@ -799,7 +799,7 @@ spec:
     dryRun: false
 ```
 
-Retention deletes whole backup IDs, not individual segments, so point-in-time restore does not see partially pruned manifests. `keepLast` is a safety guard: if only `maxAgeDays` is set, the operator still keeps at least the newest backup set. Set `dryRun: true` first to report eligible backups without deleting data.
+Retention deletes whole backup IDs, not individual segments, so point-in-time restore does not see partially pruned manifests. Kafka topic `cleanup.policy` does not affect which backup IDs the operator prunes. `keepLast` is a safety guard: if only `maxAgeDays` is set, the operator still keeps at least the newest backup set. Set `dryRun: true` first to report eligible backups without deleting data.
 
 For scheduled point-in-time backups, each run writes a new backup ID. For continuous backups (`continuous: true`), the backup process keeps writing new segment objects as Kafka records are produced. Keep retention windows aligned with restore requirements because deleting old backup sets makes older point-in-time restores unavailable.
 
@@ -845,13 +845,19 @@ restore dry-run. Compare a completed restore in a quiet target with the same
 selected topics. `restore --dry-run` and `validate-restore` are separate core
 CLI operations that inspect the archive without producing records.
 
-With a cleanup-policy-aware core release, `delete` topics retain the physical
+The configured core fork automatically makes validation cleanup-policy-aware.
+`delete` topics retain the physical
 record count check and its `failThreshold`. Topics using `compact` or
 `compact,delete` are checked by latest key/value state per partition; historical
 record counts can differ without a state mismatch. Tombstones represent deletes,
 and uncertain differences due to retention or snapshot drift are reported as
 warnings. This does not verify every historical event or alter the archive.
-No new validation CRD field is required.
+No new validation spec field is required. Status preserves structured diagnostics
+for every check, including `OffsetRangeCheck.data.advisory_bounds`, rather than
+only message-count results. `status.checksSkipped` accounts for checks that are
+advisory-only, such as offset checks when all selected partitions are compacted.
+Apply the updated CRDs in both standalone and Helm installations before
+upgrading the operator; Helm does not upgrade existing CRDs automatically.
 
 Grant the backup and validation Kafka principals topic `DescribeConfigs`
 permission to detect the effective policy. If the policy cannot be established,
@@ -860,8 +866,9 @@ that policy. If neither side is known to be compacted, a count mismatch still
 fails. For example, a complete live-source scan can see 140,745 records from
 a partition with 703,725 archived records even though both reach offset
 2,317,341. Those counts alone establish neither backup loss nor keyed-state
-equality. This behavior requires the operator to depend on a released core
-version that supports cleanup-policy-aware validation.
+equality. The operator uses the core runner to resolve policy once per run;
+warnings, failed state comparisons and skipped offset checks are retained in
+status and JSON/PDF evidence without reimplementing compaction in the operator.
 
 ### Restore from Backup
 

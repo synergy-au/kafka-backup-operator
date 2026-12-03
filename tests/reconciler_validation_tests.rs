@@ -1047,7 +1047,7 @@ fn valid_validation_spec() -> KafkaBackupValidationSpec {
             backup_id: None,
             storage: None,
         },
-        kafka_cluster: None,
+        kafka_cluster: Some(valid_kafka_cluster()),
         oauth: None,
         checks: valid_validation_checks(),
         evidence: None,
@@ -1101,6 +1101,7 @@ fn validation_no_checks_enabled_fails() {
 #[test]
 fn validation_consumer_group_check_without_kafka_cluster_fails() {
     let mut spec = valid_validation_spec();
+    spec.checks.message_count = None;
     spec.checks.consumer_group_offsets = Some(ConsumerGroupCheckSpec {
         enabled: true,
         consumer_groups: vec!["my-group".to_string()],
@@ -1110,6 +1111,35 @@ fn validation_consumer_group_check_without_kafka_cluster_fails() {
     let result = validation::validate(&v);
     assert!(result.is_err());
     assert!(result.unwrap_err().to_string().contains("kafkaCluster"));
+}
+
+#[test]
+fn validation_record_and_offset_checks_require_a_kafka_cluster() {
+    for message_count in [true, false] {
+        let mut spec = valid_validation_spec();
+        spec.kafka_cluster = None;
+        spec.checks.message_count.as_mut().unwrap().enabled = message_count;
+        spec.checks.offset_range = Some(OffsetRangeCheckSpec {
+            enabled: !message_count,
+        });
+        let error = validation::validate(&create_validation(spec)).unwrap_err();
+        assert!(error.to_string().contains("kafkaCluster"));
+    }
+}
+
+#[test]
+fn webhook_only_validation_does_not_require_a_kafka_cluster() {
+    let mut spec = valid_validation_spec();
+    spec.kafka_cluster = None;
+    spec.checks.message_count = None;
+    spec.checks.offset_range = None;
+    spec.checks.custom_webhooks = vec![WebhookCheckSpec {
+        name: "archive-check".into(),
+        url: "https://validator.example/check".into(),
+        timeout_secs: 30,
+        expected_status_code: 200,
+    }];
+    assert!(validation::validate(&create_validation(spec)).is_ok());
 }
 
 #[test]

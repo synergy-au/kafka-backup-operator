@@ -29,7 +29,7 @@ pub struct KafkaBackupValidationSpec {
     /// Reference to the backup to validate
     pub backup_ref: BackupValidationRef,
 
-    /// Target Kafka cluster (required for consumer group offset checks)
+    /// Target Kafka cluster (required for message count, offset range, and consumer group offset checks)
     #[serde(skip_serializing_if = "Option::is_none")]
     pub kafka_cluster: Option<KafkaClusterSpec>,
 
@@ -82,11 +82,11 @@ pub struct BackupValidationRef {
 #[derive(Clone, Debug, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ValidationChecksSpec {
-    /// Message count check (compare record counts against backup manifest)
+    /// Compare physical record counts for delete topics and latest key/value state for compacted topics.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub message_count: Option<MessageCountCheckSpec>,
 
-    /// Offset range check (verify backup covers expected offset ranges)
+    /// Check offset ranges; compacted-topic bounds are advisory, not proof of logical state equality.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub offset_range: Option<OffsetRangeCheckSpec>,
 
@@ -107,7 +107,8 @@ pub struct MessageCountCheckSpec {
     #[serde(default = "default_true")]
     pub enabled: bool,
 
-    /// Acceptable absolute count difference per partition (number of records). Any scan error still fails.
+    /// Acceptable physical record count difference per partition for delete topics.
+    /// Does not excuse compacted-topic key/value mismatches. Any scan error still fails.
     #[serde(default)]
     pub fail_threshold: Option<u64>,
 
@@ -325,6 +326,10 @@ pub struct KafkaBackupValidationStatus {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub checks_warned: Option<u32>,
 
+    /// Number of checks skipped (including advisory-only compacted offset checks)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub checks_skipped: Option<u32>,
+
     /// Per-check results
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub check_results: Vec<CheckResultStatus>,
@@ -389,7 +394,7 @@ pub struct CheckResultStatus {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
 
-    /// Structured core diagnostics, including MessageCountCheck topic_counts and partition scan bounds.
+    /// Structured core diagnostics, including keyed-state comparisons, policy assumptions, and advisory offset bounds.
     /// Unknown nested fields are preserved so evidence and status expose the same diagnostic data.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(schema_with = "check_result_data_schema")]

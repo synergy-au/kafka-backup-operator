@@ -444,9 +444,9 @@ fn to_core_backup_options(resolved: &ResolvedBackupConfig) -> BackupOptions {
         fetch_max_bytes: None,
         empty_fetch_retry_secs: resolved.backup_options.empty_fetch_retry_secs,
         segment_max_records: None,
-        // Topic-level config overrides are captured into the manifest so a
-        // restore can re-apply them; a broker that refuses DescribeConfigs
-        // only produces a warning.
+        // Core captures effective cleanup policy even without restore overrides.
+        // Keep configuration capture best-effort; validation logs unknown
+        // policies explicitly before applying its delete fallback.
         capture_topic_configs: true,
         require_topic_configs: false,
         // The operator prunes whole backup sets itself (`spec.retention`);

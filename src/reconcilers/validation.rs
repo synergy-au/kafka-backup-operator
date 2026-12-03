@@ -61,10 +61,11 @@ pub fn validate(validation: &KafkaBackupValidation) -> Result<()> {
         ));
     }
 
-    // Validate consumer group check requires kafka_cluster
-    if has_consumer_group && validation.spec.kafka_cluster.is_none() {
+    if (has_message_count || has_offset_range || has_consumer_group)
+        && validation.spec.kafka_cluster.is_none()
+    {
         return Err(Error::validation(
-            "kafkaCluster is required when consumer group offset check is enabled",
+            "kafkaCluster is required when message count, offset range, or consumer group offset checks are enabled",
         ));
     }
 
@@ -382,6 +383,7 @@ pub async fn execute(
                     "checksPassed": result.checks_passed,
                     "checksFailed": result.checks_failed,
                     "checksWarned": result.checks_warned,
+                    "checksSkipped": result.checks_skipped,
                     "checkResults": check_results,
                     "lastValidationTime": Utc::now(),
                     "nextScheduledValidation": next_validation_time(validation, Utc::now()),
@@ -449,6 +451,7 @@ struct ValidationInternalResult {
     checks_passed: u32,
     checks_failed: u32,
     checks_warned: u32,
+    checks_skipped: u32,
     check_results: Vec<crate::crd::CheckResultStatus>,
     /// Evidence written for this run, when `spec.evidence` is set
     evidence: Option<EvidenceOutcome>,
@@ -477,7 +480,7 @@ pub fn validation_check_status(
             }
             message
         }),
-        data: (result.check_name == "MessageCountCheck").then(|| result.data.clone()),
+        data: Some(result.data.clone()),
         duration_ms: Some(result.duration_ms),
     }
 }
@@ -644,6 +647,7 @@ async fn execute_validation_internal(
         checks_passed: summary.checks_passed as u32,
         checks_failed: summary.checks_failed as u32,
         checks_warned: summary.checks_warned as u32,
+        checks_skipped: summary.checks_skipped as u32,
         check_results,
         evidence,
         warnings,

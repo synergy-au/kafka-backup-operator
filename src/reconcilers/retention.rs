@@ -369,7 +369,7 @@ fn backend_config(storage: &ResolvedStorage) -> Result<StorageBackendConfig> {
 mod tests {
     use super::*;
     use crate::adapters::{LocalStorageConfig, ResolvedStorage};
-    use kafka_backup_core::manifest::TopicBackup;
+    use kafka_backup_core::kafka::{CleanupPolicy, CleanupPolicyObservation};
     use std::fs;
     use tempfile::tempdir;
 
@@ -397,18 +397,26 @@ mod tests {
         })
     }
 
-    fn write_backup_set(base: &std::path::Path, backup_id: &str, created_at: i64) {
+    fn write_backup_set(
+        base: &Path,
+        backup_id: &str,
+        created_at: i64,
+        cleanup_policy: Option<CleanupPolicy>,
+    ) {
         let backup_dir = base.join(backup_id);
         fs::create_dir_all(backup_dir.join("topics/test-topic/partition=0")).unwrap();
 
         let mut manifest = BackupManifest::new(backup_id.to_string());
         manifest.created_at = created_at;
-        manifest.topics.push(TopicBackup {
-            name: "test-topic".to_string(),
-            original_partition_count: Some(1),
-            partitions: Vec::new(),
-            source_replication_factor: None,
-            configurations: Default::default(),
+        let topic = manifest.get_or_create_topic("test-topic");
+        topic.original_partition_count = Some(1);
+        topic.cleanup_policy = cleanup_policy.map(|policy| CleanupPolicyObservation {
+            value: Some(policy.to_string()),
+            observed_at: created_at,
+            error: None,
+            retention_ms: None,
+            delete_retention_ms: None,
+            previous: None,
         });
 
         fs::write(
@@ -635,9 +643,19 @@ mod tests {
     #[tokio::test]
     async fn local_retention_deletes_complete_backup_sets() {
         let dir = tempdir().unwrap();
-        write_backup_set(dir.path(), "demo-20260101-000000", 1);
-        write_backup_set(dir.path(), "demo-20260102-000000", 2);
-        write_backup_set(dir.path(), "demo-20260103-000000", 3);
+        write_backup_set(dir.path(), "demo-20260101-000000", 1, None);
+        write_backup_set(
+            dir.path(),
+            "demo-20260102-000000",
+            2,
+            Some(CleanupPolicy::Compact),
+        );
+        write_backup_set(
+            dir.path(),
+            "demo-20260103-000000",
+            3,
+            Some(CleanupPolicy::CompactDelete),
+        );
 
         let report = apply_retention(
             "demo",
@@ -666,8 +684,8 @@ mod tests {
     #[tokio::test]
     async fn local_retention_dry_run_reports_without_deleting() {
         let dir = tempdir().unwrap();
-        write_backup_set(dir.path(), "demo-20260101-000000", 1);
-        write_backup_set(dir.path(), "demo-20260102-000000", 2);
+        write_backup_set(dir.path(), "demo-20260101-000000", 1, None);
+        write_backup_set(dir.path(), "demo-20260102-000000", 2, None);
 
         let mut spec = retention(None, Some(1));
         spec.dry_run = true;
@@ -694,10 +712,10 @@ mod tests {
     #[tokio::test]
     async fn local_retention_only_prunes_matching_backup_name() {
         let dir = tempdir().unwrap();
-        write_backup_set(dir.path(), "demo-20260101-000000", 1);
-        write_backup_set(dir.path(), "other-20260101-000000", 1);
-        write_backup_set(dir.path(), "demo-archive-20260101-000000", 1);
-        write_backup_set(dir.path(), "demo-20260102-000000", 2);
+        write_backup_set(dir.path(), "demo-20260101-000000", 1, None);
+        write_backup_set(dir.path(), "other-20260101-000000", 1, None);
+        write_backup_set(dir.path(), "demo-archive-20260101-000000", 1, None);
+        write_backup_set(dir.path(), "demo-20260102-000000", 2, None);
 
         let report = apply_retention(
             "demo",
@@ -725,7 +743,7 @@ mod tests {
     #[tokio::test]
     async fn local_retention_skips_invalid_manifests() {
         let dir = tempdir().unwrap();
-        write_backup_set(dir.path(), "demo-20260102-000000", 2);
+        write_backup_set(dir.path(), "demo-20260102-000000", 2, None);
 
         let invalid_dir = dir.path().join("demo-20260101-000000");
         fs::create_dir_all(&invalid_dir).unwrap();

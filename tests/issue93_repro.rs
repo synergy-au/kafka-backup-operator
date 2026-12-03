@@ -136,6 +136,7 @@ fn report(
 fn validation(evidence: serde_json::Value) -> KafkaBackupValidation {
     let spec = json!({
         "backupRef": {"name": "orders-backup"},
+        "kafkaCluster": {"bootstrapServers": ["redpanda.kbo.svc.cluster.local:9092"]},
         "checks": {"messageCount": {"enabled": true}},
         "evidence": evidence,
     });

@@ -3979,7 +3979,9 @@ spec:
                       type: object
                     type: array
                   messageCount:
-                    description: Message count check (compare record counts against backup manifest)
+                    description: >-
+                      Compare physical record counts for delete topics and latest key/value state for
+                      compacted topics.
                     nullable: true
                     properties:
                       enabled:
@@ -3987,9 +3989,9 @@ spec:
                         description: Enable this check
                         type: boolean
                       failThreshold:
-                        description: >-
-                          Acceptable absolute count difference per partition (number of records). Any
-                          scan error still fails.
+                        description: |-
+                          Acceptable physical record count difference per partition for delete topics.
+                          Does not excuse compacted-topic key/value mismatches. Any scan error still fails.
                         format: uint64
                         minimum: 0.0
                         nullable: true
@@ -4001,7 +4003,9 @@ spec:
                         type: array
                     type: object
                   offsetRange:
-                    description: Offset range check (verify backup covers expected offset ranges)
+                    description: >-
+                      Check offset ranges; compacted-topic bounds are advisory, not proof of logical
+                      state equality.
                     nullable: true
                     properties:
                       enabled:
@@ -4289,7 +4293,9 @@ spec:
                     type: object
                 type: object
               kafkaCluster:
-                description: Target Kafka cluster (required for consumer group offset checks)
+                description: >-
+                  Target Kafka cluster (required for message count, offset range, and consumer
+                  group offset checks)
                 nullable: true
                 properties:
                   bootstrapServers:
@@ -4636,7 +4642,7 @@ spec:
                       type: string
                     data:
                       description: |-
-                        Structured core diagnostics, including MessageCountCheck topic_counts and partition scan bounds.
+                        Structured core diagnostics, including keyed-state comparisons, policy assumptions, and advisory offset bounds.
                         Unknown nested fields are preserved so evidence and status expose the same diagnostic data.
                       type: object
                       x-kubernetes-preserve-unknown-fields: true
@@ -4672,6 +4678,12 @@ spec:
                 type: integer
               checksPassed:
                 description: Number of checks passed
+                format: uint32
+                minimum: 0.0
+                nullable: true
+                type: integer
+              checksSkipped:
+                description: Number of checks skipped (including advisory-only compacted offset checks)
                 format: uint32
                 minimum: 0.0
                 nullable: true
