@@ -84,3 +84,30 @@ fn incomplete_scan_remains_unknown_and_legacy_status_remains_readable() {
             .unwrap();
     assert_eq!(legacy.outcome, "Passed");
 }
+
+#[test]
+fn compacted_state_and_policy_assumptions_survive_warning_status() {
+    let mut core = result();
+    core.outcome = CheckOutcome::Warning;
+    core.detail = "Compacted topic state is inconclusive".into();
+    core.data["topic_counts"] = json!([{
+        "topic": "orders",
+        "outcome": "WARNING",
+        "validation_method": "latest_key_value_state",
+        "cleanup_policy": {
+            "archive": {"effective": "compact", "assumed": false},
+            "target": {"observed": null, "effective": "delete", "assumed": true}
+        },
+        "partitions": [{
+            "partition": 0, "archive_live_keys": 12, "target_live_keys": 11,
+            "missing_target_keys": 1, "inconclusive_reasons": ["cleanup policies differ"]
+        }]
+    }]);
+    let status = validation_check_status(&core);
+    assert_eq!(status.outcome, "Warning");
+    assert_eq!(status.data.as_ref(), Some(&core.data));
+    assert!(status
+        .message
+        .unwrap()
+        .contains("Compacted topic state is inconclusive"));
+}

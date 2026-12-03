@@ -842,9 +842,26 @@ archive instead. Inspect `status.nextScheduledValidation`, `startTime` and
 
 The message count check reads the configured target Kafka cluster; it is not a
 restore dry-run. Compare a completed restore in a quiet target with the same
-selected topics. New records, target retention or compaction can produce a real
-count difference. `restore --dry-run` and `validate-restore` are separate core
+selected topics. `restore --dry-run` and `validate-restore` are separate core
 CLI operations that inspect the archive without producing records.
+
+With a cleanup-policy-aware core release, `delete` topics retain the physical
+record count check and its `failThreshold`. Topics using `compact` or
+`compact,delete` are checked by latest key/value state per partition; historical
+record counts can differ without a state mismatch. Tombstones represent deletes,
+and uncertain differences due to retention or snapshot drift are reported as
+warnings. This does not verify every historical event or alter the archive.
+No new validation CRD field is required.
+
+Grant the backup and validation Kafka principals topic `DescribeConfigs`
+permission to detect the effective policy. If the policy cannot be established,
+validation logs that `cleanup.policy` was unknown and assumes `delete` for
+that policy. If neither side is known to be compacted, a count mismatch still
+fails. For example, a complete live-source scan can see 140,745 records from
+a partition with 703,725 archived records even though both reach offset
+2,317,341. Those counts alone establish neither backup loss nor keyed-state
+equality. This behavior requires the operator to depend on a released core
+version that supports cleanup-policy-aware validation.
 
 ### Restore from Backup
 
